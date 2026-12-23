@@ -1,6 +1,7 @@
-# The mushaf scan is not ours to redistribute: never commit it
+# Only the mushaf itself belongs here, no other PDF
 *.pdf
 *.PDF
+!Resources/HafeziQuran.pdf
 
 .build/
 *.app/

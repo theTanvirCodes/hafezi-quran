@@ -142,8 +142,7 @@ final class QuranReaderStore {
 
     // MARK: - The PDF
 
-    /// The mushaf that comes with the app. Missing only when the app was built without it, because
-    /// the PDF is not in the source repository.
+    /// The mushaf that comes with the app. Missing only when the app was built without it.
     private static let bundledPDF = Bundle.main.url(forResource: "HafeziQuran", withExtension: "pdf")
 
     /// For an app built without the mushaf: its own copy of the PDF the reader chose, so the choice

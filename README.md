@@ -1,8 +1,10 @@
-# হাফেজী কুরআন (Hafezi Quran for Mac)
+# হাফেজী কুরআন (Hafezi Quran)
 
-এমদাদিয়া লাইব্রেরির ছাপা ৬১৪ পৃষ্ঠার হাফেজী কুরআন Mac-এ বইয়ের মতো পড়ার অ্যাপ। ফি সাবিলিল্লাহ, সবসময় বিনামূল্যে।
+এমদাদিয়া লাইব্রেরির ছাপা ৬১৪ পৃষ্ঠার হাফেজী কুরআন কম্পিউটারে বইয়ের মতো পড়ার অ্যাপ। কুরআনের PDF অ্যাপের সঙ্গেই আছে, আলাদা করে কিছু যোগ করতে হয় না। ফি সাবিলিল্লাহ, সবসময় বিনামূল্যে।
 
-A Mac app for reading the 614-page Hafezi Quran printed by Emdadia Library, like the printed book. Free, always.
+An app for reading the 614-page Hafezi Quran printed by Emdadia Library, like the printed book. The Quran comes with the app, so there is nothing to add. Free, always.
+
+The Mac version is ready. Android, Windows and Linux versions are planned.
 
 - Two facing pages, right to left, with a page curl you can drag
 - Find a place by surah, para, para + page, or page number
@@ -10,7 +12,7 @@ A Mac app for reading the 614-page Hafezi Quran printed by Emdadia Library, like
 - Cream, white and night reading themes
 - Interface in Bangla, English, Arabic and Urdu
 
-## Build
+## Build for Mac
 
 Needs a Mac with Apple silicon, macOS 14 or later, and the Xcode Command Line Tools.
 
@@ -18,13 +20,11 @@ Needs a Mac with Apple silicon, macOS 14 or later, and the Xcode Command Line To
 ./build_app.sh
 ```
 
-This creates `HafeziQuran.app`.
+This creates `HafeziQuran.app` with the Quran inside.
 
-## Not in this repository
+## Interface fonts
 
-**The Quran PDF.** Without it the app asks you to choose the PDF once and keeps its own copy. To build it in, save it as `Resources/HafeziQuran.pdf` first.
-
-**The interface fonts.** Their terms do not allow sharing the font files here. To build them in, put the `.ttf` files in `Resources/Fonts/`. Without them the app uses the system font.
+Their terms do not allow sharing the font files here. To build them in, put the `.ttf` files in `Resources/Fonts/`. Without them the app uses the system font.
 
 - Bangla: [Purno](https://purno.app/font) by Bangladesh Computer Council, ICT Division. Keep "Purno" at the start of the file names.
 - Arabic: [Indopak Nastaleeq](https://qul.tarteel.ai/resources/font/indopak-nastaleeq-font) by Ayman Siddiqui, [quranwbw.com](https://quranwbw.com)

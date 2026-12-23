@@ -28,7 +28,7 @@ if ls Resources/Fonts/*.ttf >/dev/null 2>&1; then
   cp Resources/Fonts/*.ttf "$APP_DIR/Contents/Resources/Fonts/"
 fi
 
-# The mushaf. It is not in the repository; without it the app asks the reader to choose a PDF.
+# The mushaf. If it is missing, the app asks the reader to choose a PDF.
 if [ -f Resources/HafeziQuran.pdf ]; then
   cp Resources/HafeziQuran.pdf "$APP_DIR/Contents/Resources/HafeziQuran.pdf"
 fi
