@@ -1,6 +1,6 @@
 # হাফেজী কুরআন (Hafezi Quran)
 
-এমদাদিয়া লাইব্রেরির ছাপা ৬১৪ পৃষ্ঠার হাফেজী কুরআন কম্পিউটারে বইয়ের মতো পড়ার অ্যাপ। কুরআনের PDF অ্যাপের সঙ্গেই আছে, আলাদা করে কিছু যোগ করতে হয় না। ফি সাবিলিল্লাহ, সবসময় বিনামূল্যে।
+এমদাদিয়া লাইব্রেরির ছাপা ৬১৪ পৃষ্ঠার হাফেজী কুরআন কম্পিউটারে বইয়ের মতো পড়ার অ্যাপ।
 
 An app for reading the 614-page Hafezi Quran printed by Emdadia Library, like the printed book. The Quran comes with the app, so there is nothing to add. Free, always.
 
