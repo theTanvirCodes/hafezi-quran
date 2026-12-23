@@ -28,3 +28,7 @@ Their terms do not allow sharing the font files here. To build them in, put the 
 
 - Bangla: [Purno](https://purno.app/font) by Bangladesh Computer Council, ICT Division. Keep "Purno" at the start of the file names.
 - Arabic: [Indopak Nastaleeq](https://qul.tarteel.ai/resources/font/indopak-nastaleeq-font) by Ayman Siddiqui, [quranwbw.com](https://quranwbw.com)
+
+## Contact
+
+ভুল পেলে বা কোনো পরামর্শ থাকলে / For mistakes and suggestions: [work.tanvir13@gmail.com](mailto:work.tanvir13@gmail.com)
