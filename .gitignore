@@ -9,3 +9,4 @@
 
 # The fonts may be used in the app, but their terms do not allow sharing the font files themselves
 Resources/Fonts/
+*.dmg

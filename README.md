@@ -14,13 +14,13 @@ The Mac version is ready. Android, Windows and Linux versions are planned.
 
 ## Download for Mac
 
-[Download the latest version](https://github.com/theTanvirCodes/hafezi-quran/releases/latest) (`HafeziQuran-Mac.zip`). Needs a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
+[Download the latest version](https://github.com/theTanvirCodes/hafezi-quran/releases/latest) (`HafeziQuran-Mac.dmg`). Needs a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
-1. Unzip it and move the app to the Applications folder.
-2. Open it. The first time, macOS will block it, because the app is not registered with Apple. Close that message.
+1. Open the file and drag the app onto the Applications folder in the window.
+2. Open the app from Applications. The first time, macOS will block it, because the app is not registered with Apple. Close that message.
 3. Go to System Settings → Privacy & Security, scroll down and click **Open Anyway**. This is needed only once.
 
-প্রথমবার Mac অ্যাপটা আটকাবে, কারণ এটা Apple-এ নিবন্ধিত না। তখন System Settings → Privacy & Security-তে গিয়ে নিচে **Open Anyway** চাপুন। একবার করলেই হবে।
+ফাইলটা খুলে অ্যাপটা টেনে Applications ফোল্ডারে ছাড়ুন, তারপর সেখান থেকে চালান। প্রথমবার Mac অ্যাপটা আটকাবে, কারণ এটা Apple-এ নিবন্ধিত না। তখন System Settings → Privacy & Security-তে গিয়ে নিচে **Open Anyway** চাপুন। একবার করলেই হবে।
 
 ## Build for Mac
 
@@ -30,7 +30,7 @@ Needs a Mac with Apple silicon, macOS 14 or later, and the Xcode Command Line To
 ./build_app.sh
 ```
 
-This creates `HafeziQuran.app` with the Quran inside.
+This creates `HafeziQuran.app` with the Quran inside. To pack it for others, run `./make_dmg.sh` after it.
 
 ## Interface fonts
 
