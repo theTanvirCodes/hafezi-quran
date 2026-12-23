@@ -15,7 +15,7 @@ The Mac and Android versions are ready. Windows and Linux versions are planned.
 
 ## Download for Android
 
-[Download HafeziQuran-Android.apk](https://github.com/theTanvirCodes/hafezi-quran/releases/download/android-v1.0/HafeziQuran-Android.apk) (16 MB). Needs Android 7 or later.
+[Download HafeziQuran-Android.apk](https://github.com/theTanvirCodes/hafezi-quran/releases/latest/download/HafeziQuran-Android.apk) (16 MB). Needs Android 7 or later.
 
 1. Open the link on the phone and download the file.
 2. Open the file. If the phone asks, allow the browser to install apps. This is needed because the app is not on the Play Store.
