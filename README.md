@@ -12,6 +12,16 @@ The Mac version is ready. Android, Windows and Linux versions are planned.
 - Cream, white and night reading themes
 - Interface in Bangla, English, Arabic and Urdu
 
+## Download for Mac
+
+[Download the latest version](https://github.com/theTanvirCodes/hafezi-quran/releases/latest) (`HafeziQuran-Mac.zip`). Needs a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
+
+1. Unzip it and move the app to the Applications folder.
+2. Open it. The first time, macOS will block it, because the app is not registered with Apple. Close that message.
+3. Go to System Settings → Privacy & Security, scroll down and click **Open Anyway**. This is needed only once.
+
+প্রথমবার Mac অ্যাপটা আটকাবে, কারণ এটা Apple-এ নিবন্ধিত না। তখন System Settings → Privacy & Security-তে গিয়ে নিচে **Open Anyway** চাপুন। একবার করলেই হবে।
+
 ## Build for Mac
 
 Needs a Mac with Apple silicon, macOS 14 or later, and the Xcode Command Line Tools.

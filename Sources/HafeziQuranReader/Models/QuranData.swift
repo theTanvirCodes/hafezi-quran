@@ -31,7 +31,7 @@ enum QuranData {
     static let firstQuranPage = 2
     static let lastQuranPage = 611
 
-    // Verified directly against Hafezi-Quran-Emdadia-Library-IslamBangla.Com.pdf
+    // Verified directly against the 614-page Emdadia Library PDF
     static let paras: [ParaInfo] = [
         ParaInfo(id: 1,  nameBangla: "আলিফ লাম মীম",        nameArabic: "الم",              startPage: 2,   endPage: 22),
         ParaInfo(id: 2,  nameBangla: "সাইয়াকূলু",           nameArabic: "سيقول",            startPage: 23,  endPage: 42),
