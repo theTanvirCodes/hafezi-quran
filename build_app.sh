@@ -151,6 +151,8 @@ SWIFT
 cp "$ICONSET_DIR/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 echo "4. Writing Info.plist..."
+# The name is in English because macOS shows it in the menu bar and reads it only once, at launch,
+# so it cannot follow the language chosen in the app.
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -167,15 +169,15 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>হাফেজী কুরআন</string>
+    <string>Hafezi Quran</string>
     <key>CFBundleDisplayName</key>
-    <string>হাফেজী কুরআন</string>
+    <string>Hafezi Quran</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>1.0.1</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>ATSApplicationFontsPath</key>
     <string>Fonts</string>
     <key>LSMinimumSystemVersion</key>

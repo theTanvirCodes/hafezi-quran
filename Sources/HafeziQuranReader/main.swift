@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             """,
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor, .paragraphStyle: centred]
         )
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: L.appTitle, .credits: credits])
     }
 
     @objc private func openCustomPDF() { QuranReaderStore.shared.choosePDF() }
