@@ -9,8 +9,7 @@ final class SidebarViewController: NSViewController {
     }
 
     private let store = QuranReaderStore.shared
-    private let bgEffect = NSVisualEffectView()
-    private let segmentedControl = NSSegmentedControl(labels: ["সূরা", "পারা", "পারা+পৃষ্ঠা", "বুকমার্ক"], trackingMode: .selectOne, target: nil, action: nil)
+    private let segmentedControl = NSSegmentedControl(labels: [L.tabSurah, L.tabPara, L.tabParaPage, L.tabBookmarks], trackingMode: .selectOne, target: nil, action: nil)
     private let contentContainer = NSView()
 
     // Tab 0: Surah Index
@@ -36,14 +35,10 @@ final class SidebarViewController: NSViewController {
     // Tab 3: Bookmarks
     private let bookmarkScroll = NSScrollView()
     private let bookmarkTable = NSTableView()
-    private let emptyBookmarkLabel = NSTextField(wrappingLabelWithString: "কোনো বুকমার্ক নেই।\nটুলবারের বুকমার্ক বাটনে ক্লিক করে (⌘B) বর্তমান পৃষ্ঠা সংরক্ষণ করুন।")
+    private let emptyBookmarkLabel = NSTextField(wrappingLabelWithString: L.noBookmarks)
 
     override func loadView() {
-        bgEffect.material = .sidebar
-        bgEffect.blendingMode = .behindWindow
-        bgEffect.state = .active
-        bgEffect.frame = NSRect(x: 0, y: 0, width: 290, height: 740)
-        self.view = bgEffect
+        view = ChromeView(frame: NSRect(x: 0, y: 0, width: 290, height: 740))
     }
 
     override func viewDidLoad() {
@@ -54,10 +49,13 @@ final class SidebarViewController: NSViewController {
         setupParaPageTab()
         setupBookmarksTab()
         selectTab(.surah)
+        view.applyLanguageDirection()
 
         NotificationCenter.default.addObserver(self, selector: #selector(handleStateChange), name: .quranStateDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleBookmarksChange), name: .quranBookmarksDidChange, object: nil)
     }
+
+    var selectedTab: Tab { Tab(rawValue: segmentedControl.selectedSegment) ?? .surah }
 
     func selectTab(_ tab: Tab) {
         segmentedControl.selectedSegment = tab.rawValue
@@ -77,6 +75,8 @@ final class SidebarViewController: NSViewController {
         segmentedControl.translatesAutoresizingMaskIntoConstraints = false
         segmentedControl.segmentStyle = .automatic
         segmentedControl.controlSize = .regular
+        segmentedControl.font = UIFont.of(12)
+        segmentedControl.segmentDistribution = .fillProportionally
         segmentedControl.target = self
         segmentedControl.action = #selector(tabChanged(_:))
         view.addSubview(segmentedControl)
@@ -90,11 +90,11 @@ final class SidebarViewController: NSViewController {
         view.addSubview(contentContainer)
 
         NSLayoutConstraint.activate([
-            segmentedControl.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            segmentedControl.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             segmentedControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             segmentedControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
 
-            divider.topAnchor.constraint(equalTo: segmentedControl.bottomAnchor, constant: 10),
+            divider.topAnchor.constraint(equalTo: segmentedControl.bottomAnchor, constant: 12),
             divider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
@@ -117,7 +117,8 @@ final class SidebarViewController: NSViewController {
         contentContainer.addSubview(surahContainer)
 
         surahSearchField.translatesAutoresizingMaskIntoConstraints = false
-        surahSearchField.placeholderString = "সূরা খুঁজুন (নাম বা নম্বর)..."
+        surahSearchField.font = UIFont.of(12)
+        surahSearchField.placeholderString = L.searchSurah
         surahSearchField.target = self
         surahSearchField.action = #selector(surahSearchChanged(_:))
         surahSearchField.sendsSearchStringImmediately = true
@@ -132,7 +133,7 @@ final class SidebarViewController: NSViewController {
             surahContainer.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
             surahContainer.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
 
-            surahSearchField.topAnchor.constraint(equalTo: surahContainer.topAnchor, constant: 8),
+            surahSearchField.topAnchor.constraint(equalTo: surahContainer.topAnchor, constant: 12),
             surahSearchField.leadingAnchor.constraint(equalTo: surahContainer.leadingAnchor, constant: 10),
             surahSearchField.trailingAnchor.constraint(equalTo: surahContainer.trailingAnchor, constant: -10),
 
@@ -148,12 +149,12 @@ final class SidebarViewController: NSViewController {
         if q.isEmpty {
             filteredSurahs = QuranData.surahs
         } else {
-            let norm = BengaliNumber.normalizeDigits(q).lowercased()
+            let norm = LocalNumber.normalizeDigits(q).lowercased()
             filteredSurahs = QuranData.surahs.filter {
                 String($0.id) == norm ||
                 $0.nameBangla.localizedCaseInsensitiveContains(q) ||
                 $0.nameEnglish.localizedCaseInsensitiveContains(norm) ||
-                $0.nameArabic.contains(q)
+                $0.nameArabic.localizedStandardContains(q)
             }
         }
         surahTable.reloadData()
@@ -180,7 +181,7 @@ final class SidebarViewController: NSViewController {
         paraPageScroll.borderType = .noBorder
         contentContainer.addSubview(paraPageScroll)
 
-        let doc = NSView()
+        let doc = FlippedView() // keeps the form at the top instead of the bottom
         doc.translatesAutoresizingMaskIntoConstraints = false
         paraPageScroll.documentView = doc
 
@@ -188,25 +189,27 @@ final class SidebarViewController: NSViewController {
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         mainStack.orientation = .vertical
         mainStack.alignment = .leading
-        mainStack.spacing = 12
+        mainStack.spacing = 8 // inside a group; the groups are set apart below
         doc.addSubview(mainStack)
 
-        let quickTitle = NSTextField(labelWithString: "দ্রুত সার্চ (পারা + পৃষ্ঠা)")
-        quickTitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        let quickTitle = NSTextField(labelWithString: L.quickSearch)
+        quickTitle.font = UIFont.of(12, bold: true)
         quickTitle.textColor = .secondaryLabelColor
         mainStack.addArrangedSubview(quickTitle)
 
         let quickRow = NSStackView()
         quickRow.orientation = .horizontal
-        quickRow.spacing = 6
+        quickRow.spacing = 8
 
-        quickJumpField.placeholderString = "যেমন: ১২ ৫ অথবা 12:5"
+        quickJumpField.font = UIFont.of(12)
+        quickJumpField.placeholderString = L.quickPlaceholder
         quickJumpField.target = self
         quickJumpField.action = #selector(submitQuickJump)
         NotificationCenter.default.addObserver(self, selector: #selector(quickTextDidChange), name: NSControl.textDidChangeNotification, object: quickJumpField)
 
-        let goBtn = NSButton(title: "যান", target: self, action: #selector(submitQuickJump))
+        let goBtn = NSButton(title: L.go, target: self, action: #selector(submitQuickJump))
         goBtn.bezelStyle = .rounded
+        goBtn.font = UIFont.of(12)
         goBtn.keyEquivalent = "\r"
 
         quickRow.addArrangedSubview(quickJumpField)
@@ -214,9 +217,9 @@ final class SidebarViewController: NSViewController {
         mainStack.addArrangedSubview(quickRow)
         quickRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
 
-        quickPreviewLabel.font = .systemFont(ofSize: 11)
+        quickPreviewLabel.font = UIFont.of(11)
         quickPreviewLabel.textColor = .secondaryLabelColor
-        quickPreviewLabel.stringValue = "পারা ও পৃষ্ঠা একসাথে লিখুন (যেমন: ১৫ ৩) অথবা সরাসরি পৃষ্ঠা নম্বর।"
+        quickPreviewLabel.stringValue = L.quickHint
         mainStack.addArrangedSubview(quickPreviewLabel)
 
         let sep = NSBox()
@@ -224,14 +227,16 @@ final class SidebarViewController: NSViewController {
         mainStack.addArrangedSubview(sep)
         sep.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
 
-        let pickerTitle = NSTextField(labelWithString: "পারা নির্বাচন করুন (১–৩০)")
-        pickerTitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        let pickerTitle = NSTextField(labelWithString: L.choosePara)
+        pickerTitle.font = UIFont.of(12, bold: true)
         pickerTitle.textColor = .secondaryLabelColor
         mainStack.addArrangedSubview(pickerTitle)
 
         paraPopup.removeAllItems()
+        paraPopup.font = UIFont.of(12)
+        paraPopup.menu?.font = UIFont.of(12)
         for p in QuranData.paras {
-            paraPopup.addItem(withTitle: "পারা \(BengaliNumber.format(p.id)) — \(p.nameBangla)")
+            paraPopup.addItem(withTitle: p.fullTitle)
         }
         paraPopup.target = self
         paraPopup.action = #selector(paraPopupChanged(_:))
@@ -241,28 +246,30 @@ final class SidebarViewController: NSViewController {
         let manualRow = NSStackView()
         manualRow.orientation = .horizontal
         manualRow.spacing = 8
-        let pageLabel = NSTextField(labelWithString: "পৃষ্ঠা নম্বর:")
-        pageLabel.font = .systemFont(ofSize: 12)
-        pageInParaField.stringValue = "1"
+        let pageLabel = NSTextField(labelWithString: L.pageNumber)
+        pageLabel.font = UIFont.of(12)
+        pageInParaField.font = UIFont.of(12)
+        pageInParaField.stringValue = LocalNumber.format(1)
         pageInParaField.alignment = .center
         pageInParaField.target = self
         pageInParaField.action = #selector(submitManualParaPage)
         pageInParaField.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        let jumpManualBtn = NSButton(title: "এই পৃষ্ঠায় যান", target: self, action: #selector(submitManualParaPage))
+        let jumpManualBtn = NSButton(title: L.goToThisPage, target: self, action: #selector(submitManualParaPage))
         jumpManualBtn.bezelStyle = .rounded
+        jumpManualBtn.font = UIFont.of(12)
         manualRow.addArrangedSubview(pageLabel)
         manualRow.addArrangedSubview(pageInParaField)
         manualRow.addArrangedSubview(jumpManualBtn)
         mainStack.addArrangedSubview(manualRow)
 
-        let gridTitle = NSTextField(labelWithString: "অথবা নিচের পৃষ্ঠায় ক্লিক করুন:")
-        gridTitle.font = .systemFont(ofSize: 11, weight: .medium)
+        let gridTitle = NSTextField(labelWithString: L.orClickPage)
+        gridTitle.font = UIFont.of(11)
         gridTitle.textColor = .secondaryLabelColor
         mainStack.addArrangedSubview(gridTitle)
 
         pageGridStack.orientation = .vertical
         pageGridStack.alignment = .leading
-        pageGridStack.spacing = 6
+        pageGridStack.spacing = 8
         mainStack.addArrangedSubview(pageGridStack)
         pageGridStack.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
 
@@ -276,11 +283,15 @@ final class SidebarViewController: NSViewController {
             doc.leadingAnchor.constraint(equalTo: paraPageScroll.contentView.leadingAnchor),
             doc.trailingAnchor.constraint(equalTo: paraPageScroll.contentView.trailingAnchor),
 
-            mainStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 14),
-            mainStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 12),
-            mainStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -12),
+            mainStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 16),
+            mainStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 10),
+            mainStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -10),
             mainStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -16)
         ])
+
+        mainStack.setCustomSpacing(16, after: quickPreviewLabel)
+        mainStack.setCustomSpacing(16, after: sep)
+        mainStack.setCustomSpacing(16, after: manualRow)
 
         rebuildPageGrid()
     }
@@ -288,18 +299,18 @@ final class SidebarViewController: NSViewController {
     @objc private func quickTextDidChange() {
         let text = quickJumpField.stringValue
         if let parsed = QuranData.parseQuickJump(text) {
-            quickPreviewLabel.textColor = .controlAccentColor
+            quickPreviewLabel.textColor = .labelColor
             switch parsed {
             case let .paraPage(para, pageInPara, pdfPage):
-                let surah = QuranData.surah(forPDFPage: pdfPage)?.nameBangla ?? ""
-                quickPreviewLabel.stringValue = "→ পারা \(BengaliNumber.format(para.id)), পৃষ্ঠা \(BengaliNumber.format(pageInPara))/\(BengaliNumber.format(para.pageCount)) (\(surah) • মূল পৃষ্ঠা \(BengaliNumber.format(pdfPage)))"
+                let surah = QuranData.surah(forPDFPage: pdfPage)?.title ?? ""
+                quickPreviewLabel.stringValue = "\(L.para(para.id)), \(L.page(pageInPara, of: para.pageCount)) (\(surah) • \(L.mushafPage(pdfPage)))"
             case let .directPage(pdfPage):
-                let surah = QuranData.surah(forPDFPage: pdfPage)?.nameBangla ?? ""
-                quickPreviewLabel.stringValue = "→ মূল পৃষ্ঠা \(BengaliNumber.format(pdfPage)) (\(surah))"
+                let surah = QuranData.surah(forPDFPage: pdfPage)?.title ?? ""
+                quickPreviewLabel.stringValue = "\(L.mushafPage(pdfPage)) (\(surah))"
             }
         } else {
             quickPreviewLabel.textColor = .secondaryLabelColor
-            quickPreviewLabel.stringValue = "পারা ও পৃষ্ঠা একসাথে লিখুন (যেমন: ১৫ ৩) অথবা সরাসরি পৃষ্ঠা নম্বর।"
+            quickPreviewLabel.stringValue = L.quickHint
         }
     }
 
@@ -309,7 +320,7 @@ final class SidebarViewController: NSViewController {
         case let .paraPage(para, pageInPara, _):
             selectedParaId = para.id
             paraPopup.selectItem(at: para.id - 1)
-            pageInParaField.stringValue = String(pageInPara)
+            pageInParaField.stringValue = LocalNumber.format(pageInPara)
             store.goToPara(para, pageInPara: pageInPara)
             rebuildPageGrid()
         case let .directPage(pdfPage):
@@ -324,7 +335,7 @@ final class SidebarViewController: NSViewController {
 
     @objc private func submitManualParaPage() {
         let para = QuranData.paras[max(0, min(29, selectedParaId - 1))]
-        let norm = BengaliNumber.normalizeDigits(pageInParaField.stringValue)
+        let norm = LocalNumber.normalizeDigits(pageInParaField.stringValue)
         let pageNum = Int(norm.trimmingCharacters(in: .whitespaces)) ?? 1
         store.goToPara(para, pageInPara: pageNum)
     }
@@ -344,28 +355,31 @@ final class SidebarViewController: NSViewController {
                 let row = NSStackView()
                 row.orientation = .horizontal
                 row.distribution = .fillEqually
-                row.spacing = 6
+                row.spacing = 8
                 pageGridStack.addArrangedSubview(row)
                 row.widthAnchor.constraint(equalTo: pageGridStack.widthAnchor).isActive = true
                 rowStack = row
             }
 
-            let btn = NSButton(title: BengaliNumber.format(p), target: self, action: #selector(gridPageClicked(_:)))
+            let btn = NSButton(title: LocalNumber.format(p), target: self, action: #selector(gridPageClicked(_:)))
             btn.tag = p
             btn.bezelStyle = .rounded
-            btn.font = .systemFont(ofSize: 12, weight: .medium)
+            btn.font = UIFont.of(12)
             let targetPDF = para.pdfPage(forPageInPara: p)
             if store.currentPage == targetPDF {
                 btn.contentTintColor = .controlAccentColor
             }
-            btn.toolTip = "পারা \(BengaliNumber.format(para.id)), পৃষ্ঠা \(BengaliNumber.format(p)) (মূল পৃষ্ঠা \(BengaliNumber.format(targetPDF)))"
+            btn.toolTip = "\(L.para(para.id)), \(L.page(p)) (\(L.mushafPage(targetPDF)))"
             rowStack?.addArrangedSubview(btn)
         }
+        // Empty places keep the buttons of a short last row as wide as the others.
+        while let row = rowStack, row.arrangedSubviews.count < cols { row.addArrangedSubview(NSView()) }
+        pageGridStack.applyLanguageDirection()
     }
 
     @objc private func gridPageClicked(_ sender: NSButton) {
         let para = QuranData.paras[max(0, min(29, selectedParaId - 1))]
-        pageInParaField.stringValue = String(sender.tag)
+        pageInParaField.stringValue = LocalNumber.format(sender.tag)
         store.goToPara(para, pageInPara: sender.tag)
     }
 
@@ -376,8 +390,9 @@ final class SidebarViewController: NSViewController {
 
         emptyBookmarkLabel.translatesAutoresizingMaskIntoConstraints = false
         emptyBookmarkLabel.alignment = .center
-        emptyBookmarkLabel.font = .systemFont(ofSize: 12)
+        emptyBookmarkLabel.font = UIFont.of(12)
         emptyBookmarkLabel.textColor = .secondaryLabelColor
+        emptyBookmarkLabel.loosenLines()
         contentContainer.addSubview(emptyBookmarkLabel)
 
         NSLayoutConstraint.activate([
@@ -404,8 +419,8 @@ final class SidebarViewController: NSViewController {
         table.addTableColumn(col)
         table.headerView = nil
         table.backgroundColor = .clear
-        table.rowHeight = 50
-        table.style = .sourceList
+        table.rowHeight = 52
+        table.style = .inset // .sourceList would paint its own grey behind the list
         table.tag = tag
         table.dataSource = self
         table.delegate = self
@@ -470,20 +485,20 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
             let surah = filteredSurahs[row]
             let isActive = store.currentSurah?.id == surah.id
             return makeIndexCell(
-                badge: BengaliNumber.format(surah.id),
-                title: surah.nameBangla,
-                subtitle: "পারা \(surah.paraLabel) • পৃষ্ঠা \(BengaliNumber.format(surah.startPage))",
-                trailingArabic: surah.nameArabic,
+                badge: LocalNumber.format(surah.id),
+                title: surah.title,
+                subtitle: "\(L.para(label: surah.paraLabel)) • \(L.page(surah.startPage))",
+                trailingArabic: AppLanguage.current.isRightToLeft ? "" : surah.nameArabic,
                 isActive: isActive
             )
         case 2:
             let para = QuranData.paras[row]
             let isActive = store.currentParaInfo?.para.id == para.id
             return makeIndexCell(
-                badge: BengaliNumber.format(para.id),
-                title: "পারা \(BengaliNumber.format(para.id)) — \(para.nameBangla)",
-                subtitle: "পৃষ্ঠা \(BengaliNumber.format(para.startPage))–\(BengaliNumber.format(para.endPage)) • \(BengaliNumber.format(para.pageCount)) পৃষ্ঠা",
-                trailingArabic: para.nameArabic,
+                badge: LocalNumber.format(para.id),
+                title: para.fullTitle,
+                subtitle: "\(L.pages(para.startPage, para.endPage)) • \(L.pageCount(para.pageCount))",
+                trailingArabic: AppLanguage.current.isRightToLeft ? "" : para.nameArabic,
                 isActive: isActive
             )
         case 3:
@@ -497,32 +512,25 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
     private func makeIndexCell(badge: String, title: String, subtitle: String, trailingArabic: String, isActive: Bool) -> NSView {
         let cell = NSView()
 
-        let badgeLabel = NSTextField(labelWithString: badge)
-        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
-        badgeLabel.alignment = .center
-        badgeLabel.font = .systemFont(ofSize: 11, weight: .bold)
-        badgeLabel.textColor = isActive ? .white : .secondaryLabelColor
-        badgeLabel.wantsLayer = true
-        badgeLabel.layer?.cornerRadius = 13
-        badgeLabel.layer?.backgroundColor = (isActive ? NSColor.controlAccentColor : NSColor.secondaryLabelColor.withAlphaComponent(0.15)).cgColor
+        let badgeLabel = NumberBadge(badge, isActive: isActive)
 
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .systemFont(ofSize: 13, weight: isActive ? .semibold : .medium)
+        titleLabel.font = UIFont.of(13, bold: isActive)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
 
         let subLabel = NSTextField(labelWithString: subtitle)
         subLabel.translatesAutoresizingMaskIntoConstraints = false
-        subLabel.font = .systemFont(ofSize: 10.5)
+        subLabel.font = UIFont.of(11)
         subLabel.textColor = .secondaryLabelColor
         subLabel.lineBreakMode = .byTruncatingTail
 
         let arabicLabel = NSTextField(labelWithString: trailingArabic)
         arabicLabel.translatesAutoresizingMaskIntoConstraints = false
-        arabicLabel.font = .systemFont(ofSize: 14, weight: .medium)
-        arabicLabel.textColor = isActive ? .controlAccentColor : .secondaryLabelColor
-        arabicLabel.alignment = .right
+        arabicLabel.font = UIFont.arabic(14)
+        arabicLabel.textColor = isActive ? .labelColor : .secondaryLabelColor
+        arabicLabel.alignment = .natural
         arabicLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         cell.addSubview(badgeLabel)
@@ -540,13 +548,14 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
             arabicLabel.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
 
             titleLabel.leadingAnchor.constraint(equalTo: badgeLabel.trailingAnchor, constant: 10),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: arabicLabel.leadingAnchor, constant: -6),
-            titleLabel.topAnchor.constraint(equalTo: cell.topAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: arabicLabel.leadingAnchor, constant: -8),
+            titleLabel.topAnchor.constraint(equalTo: cell.topAnchor, constant: 8 - UIFont.extraLeading),
 
             subLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: arabicLabel.leadingAnchor, constant: -6),
-            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2)
+            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: arabicLabel.leadingAnchor, constant: -8),
+            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2 + UIFont.extraLeading)
         ])
+        cell.applyLanguageDirection()
 
         return cell
     }
@@ -554,18 +563,18 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
     private func makeBookmarkCell(bookmark: QuranBookmark, index: Int) -> NSView {
         let cell = NSView()
 
-        let titleLabel = NSTextField(labelWithString: bookmark.title)
+        let titleLabel = NSTextField(labelWithString: bookmark.displayTitle)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.font = UIFont.of(13, bold: true)
         titleLabel.lineBreakMode = .byTruncatingTail
 
-        let subLabel = NSTextField(labelWithString: bookmark.subtitle)
+        let subLabel = NSTextField(labelWithString: bookmark.displaySubtitle)
         subLabel.translatesAutoresizingMaskIntoConstraints = false
-        subLabel.font = .systemFont(ofSize: 10.5)
+        subLabel.font = UIFont.of(11)
         subLabel.textColor = .secondaryLabelColor
         subLabel.lineBreakMode = .byTruncatingTail
 
-        let delBtn = NSButton(image: NSImage(systemSymbolName: "trash", accessibilityDescription: "মুছুন")!, target: self, action: #selector(removeBookmarkClicked(_:)))
+        let delBtn = NSButton(image: NSImage(systemSymbolName: "trash", accessibilityDescription: L.delete)!, target: self, action: #selector(removeBookmarkClicked(_:)))
         delBtn.translatesAutoresizingMaskIntoConstraints = false
         delBtn.isBordered = false
         delBtn.tag = index
@@ -581,13 +590,14 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
             delBtn.widthAnchor.constraint(equalToConstant: 24),
 
             titleLabel.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-            titleLabel.trailingAnchor.constraint(equalTo: delBtn.leadingAnchor, constant: -6),
-            titleLabel.topAnchor.constraint(equalTo: cell.topAnchor, constant: 8),
+            titleLabel.trailingAnchor.constraint(equalTo: delBtn.leadingAnchor, constant: -8),
+            titleLabel.topAnchor.constraint(equalTo: cell.topAnchor, constant: 8 - UIFont.extraLeading),
 
             subLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             subLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2)
+            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2 + UIFont.extraLeading)
         ])
+        cell.applyLanguageDirection()
 
         return cell
     }

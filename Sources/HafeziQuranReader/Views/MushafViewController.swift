@@ -1,28 +1,29 @@
 import AppKit
-import PDFKit
 
 final class MushafViewController: NSViewController {
     private let store = QuranReaderStore.shared
 
     private let scrollView = NSScrollView()
     private let canvasDocumentView = FlippedView()
-    private let bookContainer = NSView()
-    private let leftPageImageView = NSImageView()
-    private let rightPageImageView = NSImageView()
-    private let spineShadowView = SpineShadowView()
+    private let bookView = BookView()
+    private let titleBar = ChromeView()
+    let titleLabel = TitleLabel(labelWithString: "")
+
+    private let welcomeLabel = NSTextField(wrappingLabelWithString: L.welcome)
+    private let welcome = NSStackView()
 
     private let nextOverlayButton = NSButton()
     private let prevOverlayButton = NSButton()
 
-    private let statusBar = NSVisualEffectView()
+    private let statusBar = ChromeView()
     private let spreadLabel = NSTextField(labelWithString: "")
     private let leftEndLabel = NSTextField(labelWithString: "")
-    private let rightEndLabel = NSTextField(labelWithString: "১")
+    private let rightEndLabel = NSTextField(labelWithString: LocalNumber.format(1))
     private let pageSlider = NSSlider()
     private let surahStatusLabel = NSTextField(labelWithString: "")
     private let zoomResetButton = NSButton(title: "100%", target: nil, action: nil)
 
-    private var currentRenderToken: Int = 0
+    private var currentRequest = ""
     private let pageAspect: CGFloat = 361.44 / 526.08
 
     override func loadView() {
@@ -36,6 +37,7 @@ final class MushafViewController: NSViewController {
         setupScrollAndPages()
         setupOverlayTurnButtons()
         setupStatusBar()
+        setupWelcome()
         setupGestures()
 
         NotificationCenter.default.addObserver(
@@ -51,6 +53,7 @@ final class MushafViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         layoutBookPages()
+        renderVisiblePages()
     }
 
     private func setupScrollAndPages() {
@@ -63,49 +66,49 @@ final class MushafViewController: NSViewController {
         scrollView.documentView = canvasDocumentView
         view.addSubview(scrollView)
 
-        bookContainer.wantsLayer = true
-        bookContainer.layer?.cornerRadius = 6
-        bookContainer.layer?.masksToBounds = false
-        bookContainer.layer?.shadowColor = NSColor.black.cgColor
-        bookContainer.layer?.shadowOpacity = 0.22
-        bookContainer.layer?.shadowRadius = 14
-        bookContainer.layer?.shadowOffset = CGSize(width: 0, height: -6)
-        canvasDocumentView.addSubview(bookContainer)
+        bookView.delegate = self
+        canvasDocumentView.addSubview(bookView)
 
-        for iv in [leftPageImageView, rightPageImageView] {
-            iv.imageScaling = .scaleProportionallyUpOrDown
-            iv.wantsLayer = true
-            iv.layer?.masksToBounds = true
-            bookContainer.addSubview(iv)
-        }
+        // The window title and toolbar sit on this instead of on the page canvas.
+        titleBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(titleBar)
 
-        spineShadowView.wantsLayer = true
-        bookContainer.addSubview(spineShadowView)
+        titleLabel.font = UIFont.of(15, bold: true)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        titleBar.addSubview(titleLabel)
+        let besideSidebar = titleLabel.leadingAnchor.constraint(equalTo: titleBar.leadingAnchor, constant: 16)
+        besideSidebar.priority = .init(700)
+        NSLayoutConstraint.activate([
+            besideSidebar,
+            titleLabel.centerYAnchor.constraint(equalTo: titleBar.centerYAnchor)
+        ])
     }
 
     private func setupOverlayTurnButtons() {
         configureEdgeButton(
             nextOverlayButton,
             symbol: "chevron.left",
-            tooltip: "পরবর্তী পৃষ্ঠা (←)",
+            tooltip: L.nextPage + " (←)",
             action: #selector(goNext)
         )
         configureEdgeButton(
             prevOverlayButton,
             symbol: "chevron.right",
-            tooltip: "পূর্ববর্তী পৃষ্ঠা (→)",
+            tooltip: L.previousPage + " (→)",
             action: #selector(goPrev)
         )
         view.addSubview(nextOverlayButton)
         view.addSubview(prevOverlayButton)
 
         NSLayoutConstraint.activate([
-            nextOverlayButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            nextOverlayButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             nextOverlayButton.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
             nextOverlayButton.widthAnchor.constraint(equalToConstant: 36),
             nextOverlayButton.heightAnchor.constraint(equalToConstant: 64),
 
-            prevOverlayButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            prevOverlayButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             prevOverlayButton.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
             prevOverlayButton.widthAnchor.constraint(equalToConstant: 36),
             prevOverlayButton.heightAnchor.constraint(equalToConstant: 64)
@@ -117,7 +120,7 @@ final class MushafViewController: NSViewController {
         button.bezelStyle = .regularSquare
         button.isBordered = false
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)?
-            .withSymbolConfiguration(.init(pointSize: 16, weight: .semibold))
+            .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
         button.wantsLayer = true
         button.layer?.cornerRadius = 10
         button.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.06).cgColor
@@ -128,25 +131,21 @@ final class MushafViewController: NSViewController {
 
     private func setupStatusBar() {
         statusBar.translatesAutoresizingMaskIntoConstraints = false
-        statusBar.material = .headerView
-        statusBar.blendingMode = .withinWindow
-        statusBar.state = .active
         view.addSubview(statusBar)
 
-        let topBorder = NSBox()
-        topBorder.translatesAutoresizingMaskIntoConstraints = false
-        topBorder.boxType = .separator
-        statusBar.addSubview(topBorder)
+        // One hairline all round the canvas, so sidebar, title bar and status bar read as one frame.
+        let top = Hairline(), bottom = Hairline(), side = Hairline()
+        [top, bottom, side].forEach(view.addSubview)
 
-        spreadLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        spreadLabel.font = UIFont.of(11)
         spreadLabel.textColor = .secondaryLabelColor
         spreadLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        leftEndLabel.font = .systemFont(ofSize: 10)
+        leftEndLabel.font = UIFont.of(11)
         leftEndLabel.textColor = .secondaryLabelColor
         leftEndLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        rightEndLabel.font = .systemFont(ofSize: 10)
+        rightEndLabel.font = UIFont.of(11)
         rightEndLabel.textColor = .secondaryLabelColor
         rightEndLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -157,17 +156,17 @@ final class MushafViewController: NSViewController {
         pageSlider.target = self
         pageSlider.action = #selector(sliderChanged(_:))
 
-        surahStatusLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        surahStatusLabel.font = UIFont.of(11, bold: true)
         surahStatusLabel.textColor = .labelColor
         surahStatusLabel.alignment = .right
         surahStatusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         zoomResetButton.translatesAutoresizingMaskIntoConstraints = false
         zoomResetButton.bezelStyle = .inline
-        zoomResetButton.font = .systemFont(ofSize: 10, weight: .medium)
+        zoomResetButton.font = UIFont.of(11)
         zoomResetButton.target = self
         zoomResetButton.action = #selector(resetZoom)
-        zoomResetButton.toolTip = "আসল সাইজে ফিরুন (⌘0)"
+        zoomResetButton.toolTip = L.actualSize + " (⌘0)"
 
         let stack = NSStackView(views: [
             spreadLabel,
@@ -180,7 +179,7 @@ final class MushafViewController: NSViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 10
+        stack.spacing = 12
         statusBar.addSubview(stack)
 
         NSLayoutConstraint.activate([
@@ -189,9 +188,18 @@ final class MushafViewController: NSViewController {
             statusBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             statusBar.heightAnchor.constraint(equalToConstant: 36),
 
-            topBorder.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor),
-            topBorder.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor),
-            topBorder.topAnchor.constraint(equalTo: statusBar.topAnchor),
+            top.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            top.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            top.heightAnchor.constraint(equalToConstant: 1),
+            bottom.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            bottom.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottom.heightAnchor.constraint(equalToConstant: 1),
+            side.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            side.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            side.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            side.widthAnchor.constraint(equalToConstant: 1),
 
             stack.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -16),
@@ -200,12 +208,41 @@ final class MushafViewController: NSViewController {
             spreadLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
             surahStatusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 110),
 
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            titleBar.topAnchor.constraint(equalTo: view.topAnchor),
+            titleBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            titleBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            titleBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+
+            scrollView.topAnchor.constraint(equalTo: titleBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: statusBar.topAnchor)
         ])
     }
+
+    /// Shown in place of the pages until the reader has chosen the PDF.
+    private func setupWelcome() {
+        welcomeLabel.font = UIFont.of(15)
+        welcomeLabel.alignment = .center
+        let choose = NSButton(title: L.choosePDF, target: self, action: #selector(choosePDF))
+        choose.bezelStyle = .rounded
+        choose.controlSize = .large
+        choose.font = UIFont.of(13)
+        choose.bezelColor = .controlAccentColor
+
+        welcome.setViews([welcomeLabel, choose], in: .center)
+        welcome.orientation = .vertical
+        welcome.spacing = 20
+        welcome.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(welcome)
+        NSLayoutConstraint.activate([
+            welcome.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            welcome.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+            welcomeLabel.widthAnchor.constraint(equalToConstant: 440)
+        ])
+    }
+
+    @objc private func choosePDF() { store.choosePDF() }
 
     private func setupGestures() {
         let magnify = NSMagnificationGestureRecognizer(target: self, action: #selector(handleMagnify(_:)))
@@ -245,30 +282,60 @@ final class MushafViewController: NSViewController {
             btn.contentTintColor = btnTint
         }
 
+        let hasPDF = store.pdfDocument != nil
+        welcome.isHidden = hasPDF
+        welcomeLabel.textColor = btnTint // the canvas follows the reading theme, not the system's
+        welcomeLabel.loosenLines()
+        [scrollView, nextOverlayButton, prevOverlayButton].forEach { $0.isHidden = !hasPDF }
+
         // Update status bar
-        leftEndLabel.stringValue = BengaliNumber.format(store.totalPages)
+        leftEndLabel.stringValue = LocalNumber.format(store.totalPages)
         pageSlider.maxValue = Double(store.totalPages)
         pageSlider.doubleValue = Double(store.totalPages + 1 - store.currentPage)
 
         if store.twoPageMode {
             let sp = store.currentSpread
             if let l = sp.leftPage, let r = sp.rightPage {
-                spreadLabel.stringValue = "বাম: \(BengaliNumber.format(l))  |  ডান: \(BengaliNumber.format(r))"
+                spreadLabel.stringValue = L.leftRight(l, r)
             } else {
-                spreadLabel.stringValue = "পৃষ্ঠা \(BengaliNumber.format(store.currentPage))"
+                spreadLabel.stringValue = L.page(store.currentPage)
             }
         } else {
-            spreadLabel.stringValue = "পৃষ্ঠা \(BengaliNumber.format(store.currentPage)) / \(BengaliNumber.format(store.totalPages))"
+            spreadLabel.stringValue = L.page(store.currentPage, of: store.totalPages)
         }
 
-        surahStatusLabel.stringValue = store.currentSurah?.nameBangla ?? "হাফেজী কুরআন"
+        surahStatusLabel.stringValue = store.currentSurah?.title ?? L.appTitle
         let zoomPct = Int((store.zoomScale * 100).rounded())
         zoomResetButton.title = "\(zoomPct)%"
         zoomResetButton.isHidden = (zoomPct == 100)
 
-        // Render pages
+        bookView.paperColor = store.theme.pageBackgroundColor
+        bookView.spineShade = isDark ? 0.36 : 0.13
         layoutBookPages()
-        renderVisiblePages()
+        renderVisiblePages(turn: store.turnDirection)
+        let shown = visiblePages
+        bookView.setHighlight(
+            left: store.highlightedPage == shown.left,
+            right: shown.right != nil && store.highlightedPage == shown.right
+        )
+    }
+
+    /// Pages on show, as left/right page numbers. A lone page is `left`.
+    private var visiblePages: (left: Int, right: Int?) { visiblePages(at: store.currentPage) }
+
+    private func visiblePages(at page: Int) -> (left: Int, right: Int?) {
+        guard store.twoPageMode else { return (page, nil) }
+        let spread = QuranData.spread(containing: page, totalPages: store.totalPages)
+        if let left = spread.leftPage, let right = spread.rightPage { return (left, right) }
+        return (spread.rightPage ?? spread.leftPage ?? page, nil)
+    }
+
+    private func images(for shown: (left: Int, right: Int?), size: CGSize) -> BookView.Pages {
+        BookView.Pages(
+            leftNumber: shown.left, rightNumber: shown.right,
+            left: store.cachedImage(shown.left, theme: store.theme, pixelSize: size),
+            right: shown.right.flatMap { store.cachedImage($0, theme: store.theme, pixelSize: size) }
+        )
     }
 
     private func layoutBookPages() {
@@ -279,112 +346,72 @@ final class MushafViewController: NSViewController {
         let padV: CGFloat = 18
         let availW = max(200, clipSize.width - padH * 2)
         let availH = max(200, clipSize.height - padV * 2)
+        let columns: CGFloat = visiblePages.right == nil ? 1 : 2
 
-        let spread = store.currentSpread
-        let showingTwo = store.twoPageMode && spread.leftPage != nil && spread.rightPage != nil
-
-        let baseH: CGFloat
-        if showingTwo {
-            baseH = min(availH, (availW / 2.0) / pageAspect)
-        } else {
-            baseH = min(availH, availW / pageAspect)
-        }
-
-        let pageH = baseH * store.zoomScale
-        let pageW = pageH * pageAspect
-        let bookW = showingTwo ? (pageW * 2.0) : pageW
-        let bookH = pageH
-
-        let docW = max(clipSize.width, bookW + padH * 2)
-        let docH = max(clipSize.height, bookH + padV * 2)
-        canvasDocumentView.frame = NSRect(x: 0, y: 0, width: docW, height: docH)
-
-        let bx = (docW - bookW) / 2.0
-        let by = (docH - bookH) / 2.0
-        bookContainer.frame = NSRect(x: bx, y: by, width: bookW, height: bookH)
-
-        if showingTwo {
-            leftPageImageView.isHidden = false
-            rightPageImageView.isHidden = false
-            spineShadowView.isHidden = false
-
-            leftPageImageView.frame = NSRect(x: 0, y: 0, width: pageW, height: pageH)
-            rightPageImageView.frame = NSRect(x: pageW, y: 0, width: pageW, height: pageH)
-            spineShadowView.frame = NSRect(x: pageW - 18, y: 0, width: 36, height: pageH)
-            spineShadowView.isDark = (store.theme == .night)
-        } else {
-            leftPageImageView.isHidden = false
-            rightPageImageView.isHidden = true
-            spineShadowView.isHidden = true
-            leftPageImageView.frame = NSRect(x: 0, y: 0, width: pageW, height: pageH)
-        }
-
-        // Highlight border on jumped page
-        applyPageBorder(leftPageImageView, pageNum: showingTwo ? spread.leftPage : (spread.rightPage ?? spread.leftPage ?? store.currentPage))
-        applyPageBorder(rightPageImageView, pageNum: showingTwo ? spread.rightPage : nil)
+        let pageH = min(availH, availW / columns / pageAspect) * store.zoomScale
+        let bookSize = NSSize(width: pageH * pageAspect * columns, height: pageH)
+        let docSize = NSSize(
+            width: max(clipSize.width, bookSize.width + padH * 2),
+            height: max(clipSize.height, bookSize.height + padV * 2)
+        )
+        canvasDocumentView.frame = NSRect(origin: .zero, size: docSize)
+        bookView.frame = NSRect(
+            x: (docSize.width - bookSize.width) / 2, y: (docSize.height - bookSize.height) / 2,
+            width: bookSize.width, height: bookSize.height
+        )
     }
 
-    private func applyPageBorder(_ imageView: NSImageView, pageNum: Int?) {
-        if let pageNum, store.highlightedPage == pageNum {
-            imageView.layer?.borderColor = NSColor.controlAccentColor.cgColor
-            imageView.layer?.borderWidth = 3
-        } else {
-            imageView.layer?.borderColor = NSColor.clear.cgColor
-            imageView.layer?.borderWidth = 0
-        }
+    /// Exact pixels one page covers on this display.
+    private var pagePixelSize: CGSize {
+        let scale = view.window?.backingScaleFactor ?? 2
+        let columns: CGFloat = visiblePages.right == nil ? 1 : 2
+        return CGSize(width: (bookView.frame.width / columns * scale).rounded(), height: (bookView.frame.height * scale).rounded())
     }
 
-    private func renderVisiblePages() {
-        currentRenderToken += 1
-        let token = currentRenderToken
+    private func renderVisiblePages(turn: TurnDirection? = nil) {
+        let size = pagePixelSize
+        guard size.width > 0, size.height > 0 else { return }
         let theme = store.theme
+        let (left, right) = visiblePages
+        let document = store.pdfDocument.map { "\(ObjectIdentifier($0))" } ?? ""
+        let request = "\(document)-\(left)-\(right ?? 0)-\(theme.rawValue)-\(size)"
+        guard request != currentRequest else { return }
+        currentRequest = request
 
-        if store.twoPageMode {
-            let sp = store.currentSpread
-            if let l = sp.leftPage, let r = sp.rightPage {
-                store.renderPage(l, theme: theme) { [weak self] img in
-                    guard let self, self.currentRenderToken == token else { return }
-                    self.leftPageImageView.image = img
-                }
-                store.renderPage(r, theme: theme) { [weak self] img in
-                    guard let self, self.currentRenderToken == token else { return }
-                    self.rightPageImageView.image = img
-                }
-            } else if let only = sp.rightPage ?? sp.leftPage {
-                store.renderPage(only, theme: theme) { [weak self] img in
-                    guard let self, self.currentRenderToken == token else { return }
-                    self.leftPageImageView.image = img
-                }
+        let present = { [weak self] in
+            guard let self, self.currentRequest == request else { return }
+            let pages = self.images(for: (left, right), size: size)
+            if let turn {
+                self.bookView.turn(to: pages, forward: turn == .forward)
+            } else {
+                self.bookView.show(pages)
             }
-        } else {
-            store.renderPage(store.currentPage, theme: theme) { [weak self] img in
-                guard let self, self.currentRenderToken == token else { return }
-                self.leftPageImageView.image = img
-            }
+        }
+
+        let visible = [left, right].compactMap { $0 }
+        let step = visible.count
+        let nearby = visible.map { $0 + step } + visible.map { $0 - step }
+        let ready = visible.allSatisfy { store.cachedImage($0, theme: theme, pixelSize: size) != nil }
+        if ready { present() }
+        store.renderPages(ready ? [] : visible, thenPrepare: nearby, theme: theme, pixelSize: size) {
+            if !ready { present() }
         }
     }
 }
 
-private final class FlippedView: NSView {
+extension MushafViewController: BookViewDelegate {
+    func bookView(_ view: BookView, pagesAfterTurning forward: Bool) -> BookView.Pages? {
+        guard let target = store.turnTarget(forward: forward) else { return nil }
+        let next = visiblePages(at: target)
+        guard (next.right == nil) == (visiblePages.right == nil) else { return nil }
+        return images(for: next, size: pagePixelSize)
+    }
+
+    func bookView(_ view: BookView, didTurn forward: Bool) {
+        store.turnPage(forward: forward, animated: false)
+    }
+}
+
+final class FlippedView: NSView {
     override var isFlipped: Bool { true }
-}
-
-private final class SpineShadowView: NSView {
-    var isDark: Bool = false {
-        didSet { needsDisplay = true }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let midX = bounds.midX
-        let alpha: CGFloat = isDark ? 0.36 : 0.13
-        let clear = NSColor.clear
-        let shadow = NSColor.black.withAlphaComponent(alpha)
-
-        if let leftGrad = NSGradient(starting: clear, ending: shadow) {
-            leftGrad.draw(in: NSRect(x: 0, y: 0, width: midX, height: bounds.height), angle: 0)
-        }
-        if let rightGrad = NSGradient(starting: shadow, ending: clear) {
-            rightGrad.draw(in: NSRect(x: midX, y: 0, width: bounds.width - midX, height: bounds.height), angle: 0)
-        }
-    }
 }

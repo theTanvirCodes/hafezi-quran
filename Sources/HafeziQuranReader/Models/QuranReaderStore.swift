@@ -10,9 +10,9 @@ enum ReadingTheme: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .paper: return "ক্রীম পেপার"
-        case .crispWhite: return "সাদা"
-        case .night: return "রাতের মোড"
+        case .paper: return L.themePaper
+        case .crispWhite: return L.themeWhite
+        case .night: return L.themeNight
         }
     }
 
@@ -32,12 +32,18 @@ enum ReadingTheme: String, CaseIterable {
         }
     }
 
-    var pageBackgroundColor: NSColor {
+    /// sRGB values, 0...255.
+    var inkAndPaper: (ink: [Double], paper: [Double]) {
         switch self {
-        case .paper: return NSColor(calibratedRed: 0.985, green: 0.965, blue: 0.915, alpha: 1.0)
-        case .crispWhite: return .white
-        case .night: return NSColor(calibratedRed: 0.12, green: 0.13, blue: 0.15, alpha: 1.0)
+        case .paper: return ([0, 0, 0], [251, 246, 233])
+        case .crispWhite: return ([0, 0, 0], [255, 255, 255])
+        case .night: return ([232, 226, 214], [30, 33, 38])
         }
+    }
+
+    var pageBackgroundColor: NSColor {
+        let paper = inkAndPaper.paper
+        return NSColor(srgbRed: paper[0] / 255, green: paper[1] / 255, blue: paper[2] / 255, alpha: 1)
     }
 }
 
@@ -47,6 +53,15 @@ struct QuranBookmark: Codable, Equatable {
     let title: String
     let subtitle: String
     let createdAt: Date
+
+    /// Shown in the current language, whatever language it was saved in.
+    var displayTitle: String { QuranData.surah(forPDFPage: pdfPage)?.title ?? L.page(pdfPage) }
+    var displaySubtitle: String { Self.subtitle(forPage: pdfPage) }
+
+    static func subtitle(forPage page: Int) -> String {
+        guard let info = QuranData.pageWithinPara(forPDFPage: page) else { return L.mushafPage(page) }
+        return "\(L.para(info.para.id)) • \(L.page(info.pageInPara, of: info.para.pageCount)) (\(L.mushafPage(page)))"
+    }
 }
 
 extension Notification.Name {
@@ -54,11 +69,14 @@ extension Notification.Name {
     static let quranBookmarksDidChange = Notification.Name("QuranReaderBookmarksDidChange")
 }
 
+enum TurnDirection {
+    case forward, backward
+}
+
 final class QuranReaderStore {
     static let shared = QuranReaderStore()
 
     private(set) var pdfDocument: PDFDocument?
-    private(set) var loadError: String?
 
     private(set) var currentPage: Int = 2
     private(set) var highlightedPage: Int?
@@ -67,8 +85,22 @@ final class QuranReaderStore {
     private(set) var zoomScale: CGFloat = 1.0
     private(set) var bookmarks: [QuranBookmark] = []
 
-    private let imageCache = NSCache<NSString, NSImage>()
-    private let renderQueue = DispatchQueue(label: "com.islambangla.quran.render", qos: .userInitiated, attributes: .concurrent)
+    /// Set only while a page turn is being announced, so the view knows to animate it.
+    private(set) var turnDirection: TurnDirection?
+
+    private final class CachedScan {
+        let page: PageRenderer.GrayPage
+        init(_ page: PageRenderer.GrayPage) { self.page = page }
+    }
+
+    private let imageCache = NSCache<NSString, CGImage>()
+    private let scanCache = NSCache<NSNumber, CachedScan>()
+    private let renderQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1 // PDFKit pages are not safe to draw in parallel
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
 
     var totalPages: Int {
         pdfDocument?.pageCount ?? QuranData.totalPDFPages
@@ -102,47 +134,93 @@ final class QuranReaderStore {
            let t = ReadingTheme(rawValue: raw) {
             theme = t
         }
-        imageCache.countLimit = 48
+        imageCache.countLimit = 16
+        scanCache.countLimit = 12
         loadBookmarks()
-        loadBundledPDF()
+        pdfDocument = PageRenderer.openDocument(at: Self.bundledPDF ?? Self.savedPDF)
     }
 
-    func loadBundledPDF() {
-        let candidates: [URL] = [
-            Bundle.main.url(forResource: "HafeziQuran", withExtension: "pdf"),
-            Bundle.main.resourceURL?.appendingPathComponent("HafeziQuran.pdf"),
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("Resources/HafeziQuran.pdf")
-        ].compactMap { $0 }
+    // MARK: - The PDF
 
-        for url in candidates {
-            if FileManager.default.fileExists(atPath: url.path),
-               let doc = PDFDocument(url: url) {
-                self.pdfDocument = doc
-                self.loadError = nil
-                notifyStateChanged()
-                return
-            }
-        }
-        self.loadError = "কুরআন শরীফের পিডিএফ ফাইল পাওয়া যায়নি।"
-        notifyStateChanged()
+    /// The mushaf that comes with the app. Missing only when the app was built without it, because
+    /// the PDF is not in the source repository.
+    private static let bundledPDF = Bundle.main.url(forResource: "HafeziQuran", withExtension: "pdf")
+
+    /// For an app built without the mushaf: its own copy of the PDF the reader chose, so the choice
+    /// lasts even when the original file is moved or deleted.
+    private static let savedPDF = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "HafeziQuranReader")
+        .appendingPathComponent("HafeziQuran.pdf")
+
+    enum PDFProblem {
+        case unreadable
+        /// Not the 614-page print that the surah and para lists were made for.
+        case otherEdition(pages: Int)
+        /// Open now, but the copy failed, so it has to be chosen again next time.
+        case notSaved(Error)
     }
 
-    func openCustomPDF() {
+    func choosePDF() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf]
         panel.allowsMultipleSelection = false
-        panel.title = "কুরআন শরীফের পিডিএফ নির্বাচন করুন"
-        if panel.runModal() == .OK, let url = panel.url, let doc = PDFDocument(url: url) {
-            imageCache.removeAllObjects()
-            self.pdfDocument = doc
-            self.loadError = nil
-            self.currentPage = min(2, doc.pageCount)
-            notifyStateChanged()
-        }
+        panel.message = L.choosePDF
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        report(openPDF(at: url), url: url)
     }
 
-    func goToPage(_ page: Int, highlight: Bool = true) {
+    private func report(_ problem: PDFProblem?, url: URL) {
+        let alert = NSAlert()
+        switch problem {
+        case nil:
+            return
+        case .unreadable:
+            alert.messageText = L.pdfUnreadable
+        case .notSaved(let error):
+            alert.messageText = L.pdfNotSaved
+            alert.informativeText = error.localizedDescription
+        case .otherEdition(let pages):
+            alert.messageText = L.otherEdition(pages)
+            alert.informativeText = L.otherEditionDetail
+            alert.addButton(withTitle: L.cancel)
+            alert.addButton(withTitle: L.openAnyway)
+            if alert.runModal() == .alertSecondButtonReturn { report(openPDF(at: url, anyEdition: true), url: url) }
+            return
+        }
+        alert.runModal()
+    }
+
+    /// Opens a PDF. With the mushaf in the app this lasts until it quits; without, a copy is kept.
+    func openPDF(at url: URL, anyEdition: Bool = false) -> PDFProblem? {
+        guard let chosen = PageRenderer.openDocument(at: url), !chosen.isLocked, chosen.pageCount > 0 else { return .unreadable }
+        guard anyEdition || chosen.pageCount == QuranData.totalPDFPages else { return .otherEdition(pages: chosen.pageCount) }
+
+        var problem: PDFProblem?
+        if Self.bundledPDF == nil {
+            do { try Self.saveCopy(of: url) } catch { problem = .notSaved(error) }
+        }
+
+        renderQueue.cancelAllOperations()
+        renderQueue.waitUntilAllOperationsAreFinished()
+        imageCache.removeAllObjects()
+        scanCache.removeAllObjects()
+        pdfDocument = chosen
+        goToPage(currentPage, highlight: false)
+        return problem
+    }
+
+    private static func saveCopy(of url: URL) throws {
+        let files = FileManager.default
+        guard url.resolvingSymlinksInPath() != savedPDF.resolvingSymlinksInPath() else { return }
+        try files.createDirectory(at: savedPDF.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Copied beside the old file first, so a failed copy never costs the reader the PDF they had.
+        let incoming = savedPDF.appendingPathExtension("new")
+        try? files.removeItem(at: incoming)
+        try files.copyItem(at: url, to: incoming)
+        _ = try files.replaceItemAt(savedPDF, withItemAt: incoming)
+    }
+
+    func goToPage(_ page: Int, highlight: Bool = true, turn: TurnDirection? = nil) {
         let clamped = max(1, min(totalPages, page))
         currentPage = clamped
         UserDefaults.standard.set(currentPage, forKey: "lastReadPage")
@@ -158,7 +236,9 @@ final class QuranReaderStore {
             highlightedPage = nil
         }
 
+        turnDirection = turn
         notifyStateChanged()
+        turnDirection = nil
     }
 
     func goToSurah(_ surah: SurahInfo) {
@@ -169,36 +249,31 @@ final class QuranReaderStore {
         goToPage(para.pdfPage(forPageInPara: pageInPara), highlight: true)
     }
 
-    /// RTL forward: advance to next spread (higher page numbers, to the left)
-    func nextSpread() {
-        if twoPageMode {
+    /// Page to go to when turning one leaf, or nil at either end. RTL: forward means higher page
+    /// numbers, to the left.
+    func turnTarget(forward: Bool) -> Int? {
+        var target = currentPage
+        if !twoPageMode {
+            target += forward ? 1 : -1
+        } else {
             let spread = currentSpread
-            if let left = spread.leftPage {
-                let next = min(totalPages, left + 1)
-                if next != currentPage { goToPage(next, highlight: false) }
-            } else if let right = spread.rightPage {
-                let next = min(totalPages, right + 2)
-                if next != currentPage { goToPage(next, highlight: false) }
+            if forward {
+                target = spread.leftPage.map { $0 + 1 } ?? spread.rightPage.map { $0 + 2 } ?? target
+            } else {
+                target = spread.rightPage.map { $0 - 2 } ?? spread.leftPage.map { $0 - 2 } ?? target
             }
-        } else if currentPage < totalPages {
-            goToPage(currentPage + 1, highlight: false)
         }
+        target = max(1, min(totalPages, target))
+        return target == currentPage ? nil : target
     }
 
-    /// RTL backward: return to previous spread (lower page numbers, to the right)
-    func previousSpread() {
-        if twoPageMode {
-            let spread = currentSpread
-            if let right = spread.rightPage {
-                let prev = max(1, right - 2)
-                if prev != currentPage { goToPage(prev, highlight: false) }
-            } else if let left = spread.leftPage, left > 1 {
-                goToPage(max(1, left - 2), highlight: false)
-            }
-        } else if currentPage > 1 {
-            goToPage(currentPage - 1, highlight: false)
-        }
+    func turnPage(forward: Bool, animated: Bool = true) {
+        guard let target = turnTarget(forward: forward) else { return }
+        goToPage(target, highlight: false, turn: animated ? (forward ? .forward : .backward) : nil)
     }
+
+    func nextSpread(animated: Bool = true) { turnPage(forward: true, animated: animated) }
+    func previousSpread(animated: Bool = true) { turnPage(forward: false, animated: animated) }
 
     func setTwoPageMode(_ enabled: Bool) {
         twoPageMode = enabled
@@ -214,7 +289,6 @@ final class QuranReaderStore {
         guard theme != newTheme else { return }
         theme = newTheme
         UserDefaults.standard.set(newTheme.rawValue, forKey: "readingTheme")
-        imageCache.removeAllObjects()
         notifyStateChanged()
     }
 
@@ -231,14 +305,10 @@ final class QuranReaderStore {
         if let idx = bookmarks.firstIndex(where: { $0.pdfPage == currentPage }) {
             bookmarks.remove(at: idx)
         } else {
-            let title = currentSurah?.nameBangla ?? "পৃষ্ঠা \(BengaliNumber.format(currentPage))"
-            let subtitle: String
-            if let info = currentParaInfo {
-                subtitle = "পারা \(BengaliNumber.format(info.para.id)) • পৃষ্ঠা \(BengaliNumber.format(info.pageInPara))/\(BengaliNumber.format(info.para.pageCount)) (মূল পৃষ্ঠা \(BengaliNumber.format(currentPage)))"
-            } else {
-                subtitle = "মূল পৃষ্ঠা \(BengaliNumber.format(currentPage))"
-            }
-            let bm = QuranBookmark(id: UUID(), pdfPage: currentPage, title: title, subtitle: subtitle, createdAt: Date())
+            let bm = QuranBookmark(
+                id: UUID(), pdfPage: currentPage, title: currentSurah?.title ?? L.page(currentPage),
+                subtitle: QuranBookmark.subtitle(forPage: currentPage), createdAt: Date()
+            )
             bookmarks.insert(bm, at: 0)
         }
         saveBookmarks()
@@ -253,87 +323,45 @@ final class QuranReaderStore {
         notifyStateChanged()
     }
 
-    /// Renders a PDF page at crisp 3x Retina resolution and applies the active reading theme (Paper / White / Night).
-    func renderPage(_ pageNumber: Int, theme: ReadingTheme, completion: @escaping (NSImage?) -> Void) {
-        let key = "\(pageNumber)-\(theme.rawValue)" as NSString
-        if let cached = imageCache.object(forKey: key) {
-            completion(cached)
-            return
+    // MARK: - Page images
+
+    /// Already rendered image, if there is one.
+    func cachedImage(_ page: Int, theme: ReadingTheme, pixelSize: CGSize) -> CGImage? {
+        imageCache.object(forKey: imageKey(page, theme, pixelSize))
+    }
+
+    /// Renders the pages on show, then the ones a page turn would need next.
+    /// A newer call drops whatever an older one has not started, so dragging the slider stays light.
+    func renderPages(_ pages: [Int], thenPrepare nearby: [Int], theme: ReadingTheme, pixelSize: CGSize, completion: @escaping () -> Void) {
+        renderQueue.cancelAllOperations()
+        let visible = BlockOperation()
+        visible.addExecutionBlock { [weak self, unowned visible] in
+            for page in pages where !visible.isCancelled { self?.renderIntoCache(page, theme: theme, pixelSize: pixelSize) }
+            if !visible.isCancelled { DispatchQueue.main.async(execute: completion) }
         }
-
-        guard let doc = pdfDocument, pageNumber >= 1, pageNumber <= doc.pageCount else {
-            completion(nil)
-            return
+        renderQueue.addOperation(visible)
+        for page in nearby {
+            renderQueue.addOperation { [weak self] in self?.renderIntoCache(page, theme: theme, pixelSize: pixelSize) }
         }
+    }
 
-        renderQueue.async { [weak self] in
-            guard let page = doc.page(at: pageNumber - 1) else {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            let bounds = page.bounds(for: .mediaBox)
-            let scale: CGFloat = 3.0
-            let width = Int(bounds.width * scale)
-            let height = Int(bounds.height * scale)
-
-            guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-                  let ctx = CGContext(
-                    data: nil,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: width * 4,
-                    space: colorSpace,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                  ) else {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            ctx.interpolationQuality = .high
-            ctx.scaleBy(x: scale, y: scale)
-            page.draw(with: .mediaBox, to: ctx)
-
-            // Apply theme tint directly on the pixel buffer for crisp, artifact-free paper/night rendering
-            if let data = ctx.data {
-                let ptr = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
-                let count = width * height
-                switch theme {
-                case .crispWhite:
-                    break
-                case .paper:
-                    // Multiply onto warm cream paper (251, 246, 233)
-                    for i in 0..<count {
-                        let o = i * 4
-                        ptr[o]     = UInt8((Int(ptr[o])     * 251) / 255)
-                        ptr[o + 1] = UInt8((Int(ptr[o + 1]) * 246) / 255)
-                        ptr[o + 2] = UInt8((Int(ptr[o + 2]) * 233) / 255)
-                    }
-                case .night:
-                    // Soft inverted ivory calligraphy on deep slate (30, 33, 38) -> (232, 226, 214)
-                    for i in 0..<count {
-                        let o = i * 4
-                        let lum = (Int(ptr[o]) * 77 + Int(ptr[o + 1]) * 150 + Int(ptr[o + 2]) * 29) >> 8
-                        let inv = 255 - lum
-                        ptr[o]     = UInt8(30 + (inv * 202) / 255)
-                        ptr[o + 1] = UInt8(33 + (inv * 193) / 255)
-                        ptr[o + 2] = UInt8(38 + (inv * 176) / 255)
-                    }
-                }
-            }
-
-            guard let cgImage = ctx.makeImage() else {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            let image = NSImage(cgImage: cgImage, size: NSSize(width: bounds.width, height: bounds.height))
-            self?.imageCache.setObject(image, forKey: key)
-            DispatchQueue.main.async { completion(image) }
+    private func renderIntoCache(_ page: Int, theme: ReadingTheme, pixelSize: CGSize) {
+        let key = imageKey(page, theme, pixelSize)
+        guard imageCache.object(forKey: key) == nil,
+              let document = pdfDocument, page >= 1, page <= document.pageCount else { return }
+        let scanKey = NSNumber(value: page)
+        var smooth = scanCache.object(forKey: scanKey)?.page
+        if smooth == nil, let pdfPage = document.page(at: page - 1) {
+            smooth = PageRenderer.scan(of: pdfPage).flatMap(PageRenderer.smoothed)
+            if let smooth { scanCache.setObject(CachedScan(smooth), forKey: scanKey) }
         }
+        if let smooth, let image = PageRenderer.display(smooth, theme: theme, pixelSize: pixelSize) {
+            imageCache.setObject(image, forKey: key)
+        }
+    }
+
+    private func imageKey(_ page: Int, _ theme: ReadingTheme, _ size: CGSize) -> NSString {
+        "\(page)-\(theme.rawValue)-\(Int(size.width))x\(Int(size.height))" as NSString
     }
 
     private func notifyStateChanged() {

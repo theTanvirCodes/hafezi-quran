@@ -9,16 +9,7 @@ echo "1. Building release binary with swiftc..."
 mkdir -p "$PROJECT_DIR/.build/release"
 swiftc -O \
   -target arm64-apple-macosx14.0 \
-  -framework AppKit \
-  -framework PDFKit \
-  -framework UniformTypeIdentifiers \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/Models/QuranData.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/Models/QuranReaderStore.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/Views/MushafViewController.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/Views/SidebarViewController.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/Views/ParaPagePopoverController.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/MainWindowController.swift" \
-  "$PROJECT_DIR/Sources/HafeziQuranReader/main.swift" \
+  $(find Sources/HafeziQuranReader -name "*.swift") \
   -o "$PROJECT_DIR/.build/release/HafeziQuranReader"
 
 APP_NAME="HafeziQuran.app"
@@ -27,9 +18,20 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-echo "2. Copying executable and Hafezi Quran PDF..."
+echo "2. Copying executable and fonts..."
 cp "$PROJECT_DIR/.build/release/HafeziQuranReader" "$APP_DIR/Contents/MacOS/HafeziQuranReader"
-cp "$PROJECT_DIR/Resources/HafeziQuran.pdf" "$APP_DIR/Contents/Resources/HafeziQuran.pdf"
+
+# Interface fonts: BCC Purno (Bangla) and Indopak Nastaleeq (Arabic). Optional: without them the
+# app uses the system font.
+if ls Resources/Fonts/*.ttf >/dev/null 2>&1; then
+  mkdir -p "$APP_DIR/Contents/Resources/Fonts"
+  cp Resources/Fonts/*.ttf "$APP_DIR/Contents/Resources/Fonts/"
+fi
+
+# The mushaf. It is not in the repository; without it the app asks the reader to choose a PDF.
+if [ -f Resources/HafeziQuran.pdf ]; then
+  cp Resources/HafeziQuran.pdf "$APP_DIR/Contents/Resources/HafeziQuran.pdf"
+fi
 
 echo "3. Generating app icon..."
 ICONSET_DIR="$PROJECT_DIR/.build/AppIcon.iconset"
@@ -174,6 +176,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <string>1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>ATSApplicationFontsPath</key>
+    <string>Fonts</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -188,4 +192,4 @@ echo "5. Signing bundle (ad-hoc)..."
 codesign --force --deep --sign - "$APP_DIR"
 
 echo "Done! Built: $APP_DIR"
-ls -lh "$APP_DIR/Contents/MacOS/HafeziQuranReader" "$APP_DIR/Contents/Resources/HafeziQuran.pdf"
+du -sh "$APP_DIR"

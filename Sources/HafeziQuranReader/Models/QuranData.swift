@@ -26,25 +26,6 @@ struct ParaInfo: Identifiable, Hashable {
     }
 }
 
-enum BengaliNumber {
-    private static let enToBn: [Character: Character] = [
-        "0": "০", "1": "১", "2": "২", "3": "৩", "4": "৪",
-        "5": "৫", "6": "৬", "7": "৭", "8": "৮", "9": "৯"
-    ]
-    private static let bnToEn: [Character: Character] = [
-        "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4",
-        "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9"
-    ]
-
-    static func format(_ number: Int) -> String {
-        String(String(number).map { enToBn[$0] ?? $0 })
-    }
-
-    static func normalizeDigits(_ text: String) -> String {
-        String(text.map { bnToEn[$0] ?? $0 })
-    }
-}
-
 enum QuranData {
     static let totalPDFPages = 614
     static let firstQuranPage = 2
@@ -79,8 +60,8 @@ enum QuranData {
         ParaInfo(id: 25, nameBangla: "ইলাইহি ইউরাদ্দু",     nameArabic: "إليه يرد",         startPage: 483, endPage: 502),
         ParaInfo(id: 26, nameBangla: "হা-মীম",              nameArabic: "حم",               startPage: 503, endPage: 522),
         ParaInfo(id: 27, nameBangla: "ক্বালা ফামা খাত্ববুকুম", nameArabic: "قال فما خطبكم", startPage: 523, endPage: 542),
-        ParaInfo(id: 28, nameBangla: "ক্বাদ সামি'আল্লাহু",  nameArabic: "قد سمع الله",      startPage: 543, endPage: 561),
-        ParaInfo(id: 29, nameBangla: "তাবারাকাল্লাযী",      nameArabic: "تبارك الذي",       startPage: 562, endPage: 586),
+        ParaInfo(id: 28, nameBangla: "ক্বাদ সামি'আল্লাহু",  nameArabic: "قد سمع الله",      startPage: 543, endPage: 562),
+        ParaInfo(id: 29, nameBangla: "তাবারাকাল্লাযী",      nameArabic: "تبارك الذي",       startPage: 563, endPage: 586),
         ParaInfo(id: 30, nameBangla: "আম্মা ইয়াতাসাআলূন",   nameArabic: "عم يتساءلون",      startPage: 587, endPage: 611)
     ]
 
@@ -152,7 +133,7 @@ enum QuranData {
         SurahInfo(id: 64,  nameBangla: "সূরা আত-তাগাবুন",    nameArabic: "التغابن",     nameEnglish: "At-Taghabun",     paraLabel: "২৮",    startPage: 557),
         SurahInfo(id: 65,  nameBangla: "সূরা আত-ত্বালাক",    nameArabic: "الطلاق",      nameEnglish: "At-Talaq",        paraLabel: "২৮",    startPage: 559),
         SurahInfo(id: 66,  nameBangla: "সূরা আত-তাহরীম",     nameArabic: "التحريم",     nameEnglish: "At-Tahrim",       paraLabel: "২৮",    startPage: 561),
-        SurahInfo(id: 67,  nameBangla: "সূরা আল-মুল্ক",      nameArabic: "الملك",       nameEnglish: "Al-Mulk",         paraLabel: "২৯",    startPage: 562),
+        SurahInfo(id: 67,  nameBangla: "সূরা আল-মুল্ক",      nameArabic: "الملك",       nameEnglish: "Al-Mulk",         paraLabel: "২৯",    startPage: 563),
         SurahInfo(id: 68,  nameBangla: "সূরা আল-কলম",       nameArabic: "القلم",       nameEnglish: "Al-Qalam",        paraLabel: "২৯",    startPage: 565),
         SurahInfo(id: 69,  nameBangla: "সূরা আল-হাক্কাহ্",   nameArabic: "الحاقة",      nameEnglish: "Al-Haqqah",       paraLabel: "২৯",    startPage: 568),
         SurahInfo(id: 70,  nameBangla: "সূরা আল-মা'আরিজ",    nameArabic: "المعارج",     nameEnglish: "Al-Ma'arij",      paraLabel: "২৯",    startPage: 570),
@@ -244,7 +225,7 @@ enum QuranData {
     }
 
     static func parseQuickJump(_ input: String) -> QuickJumpResult? {
-        let normalized = BengaliNumber.normalizeDigits(input)
+        let normalized = LocalNumber.normalizeDigits(input)
         let numbers = normalized
             .components(separatedBy: CharacterSet.decimalDigits.inverted)
             .compactMap { Int($0) }
