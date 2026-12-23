@@ -1,0 +1,7 @@
+# The mushaf scan is not ours to redistribute: never commit it
+*.pdf
+*.PDF
+
+.build/
+*.app/
+.DS_Store
