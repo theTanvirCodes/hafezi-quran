@@ -10,3 +10,12 @@
 # The fonts may be used in the app, but their terms do not allow sharing the font files themselves
 Resources/Fonts/
 *.dmg
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+*.apk
+*.jks
+*.keystore

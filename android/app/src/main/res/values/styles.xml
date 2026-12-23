@@ -1,0 +1,8 @@
+<resources>
+    <color name="icon_background">#0B4530</color>
+    <!-- The paper colour, so the app does not flash white while it starts. -->
+    <color name="paper">#FBF6E9</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+</resources>
